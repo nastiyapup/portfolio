@@ -8,6 +8,12 @@
   const clamp = (v, min, max) => Math.min(Math.max(v, min), max);
   const hasGSAP = () => typeof window.gsap !== 'undefined';
   const hasScrollTrigger = () => typeof window.ScrollTrigger !== 'undefined';
+  const isQuickGridActive = () => {
+    const worksSec = qs('#works');
+    return Boolean(worksSec && worksSec.classList.contains('is-grid-view'));
+  };
+  let syncQuickGridPreviews = null;
+  let openProjectDetailForCard = null;
 
   // Request highest available YouTube resolution (4K / 2K / 1080p) & optionally disable captions via IFrame API
   function requestHighestYouTubeQuality(iframe, disableCaptions) {
@@ -767,7 +773,7 @@
     videoTargets.forEach(function (el) {
       el.addEventListener('mouseenter', function () {
         cursor.classList.add('is-video');
-        if (cursorText) cursorText.textContent = 'PLAY';
+        if (cursorText) cursorText.textContent = isQuickGridActive() ? 'VIEW' : 'PLAY';
       });
       el.addEventListener('mouseleave', function () {
         cursor.classList.remove('is-video');
@@ -1109,6 +1115,7 @@
       const card = media.closest('.work-card');
       if (card) {
         card.addEventListener('mouseenter', function () {
+          if (isQuickGridActive()) return;
           if (vid.paused) {
             vid.play().catch(function () {});
           }
@@ -1116,14 +1123,15 @@
       }
     });
 
+    let localVideoObserver = null;
     if ('IntersectionObserver' in window && localVideoMedias.length) {
-      const localVideoObserver = new IntersectionObserver(function (entries) {
+      localVideoObserver = new IntersectionObserver(function (entries) {
         entries.forEach(function (entry) {
           const media = entry.target;
           const vid = qs('.work-card-preview-video', media);
           if (!vid) return;
 
-          if (entry.isIntersecting) {
+          if (entry.isIntersecting && !isQuickGridActive()) {
             const p = vid.play();
             if (p && typeof p.then === 'function') {
               p.then(function () {
@@ -1132,6 +1140,9 @@
             }
           } else {
             try { vid.pause(); } catch (e) {}
+            if (isQuickGridActive()) {
+              vid.classList.remove('is-playing');
+            }
           }
         });
       }, { threshold: 0.18, rootMargin: '120px 0px' });
@@ -1155,6 +1166,10 @@
       requestHighestYouTubeQuality(iframe, true);
 
       iframe.addEventListener('load', function () {
+        if (isQuickGridActive()) {
+          if (iframe.parentNode) iframe.remove();
+          return;
+        }
         try {
           if (iframe.contentWindow) {
             iframe.contentWindow.postMessage(JSON.stringify({ event: 'listening' }), '*');
@@ -1171,7 +1186,7 @@
           }
         } catch (err) {}
         setTimeout(function () {
-          if (iframe.parentNode) {
+          if (iframe.parentNode && !isQuickGridActive()) {
             iframe.classList.add('is-playing');
           }
         }, 500);
@@ -1181,9 +1196,10 @@
     }
 
     const showcaseMedias = qsa('[data-showcase-yt]');
+    let showcaseObserver = null;
 
     if ('IntersectionObserver' in window && showcaseMedias.length) {
-      const showcaseObserver = new IntersectionObserver(function (entries) {
+      showcaseObserver = new IntersectionObserver(function (entries) {
         entries.forEach(function (entry) {
           const media = entry.target;
           if (media.hasAttribute('data-preview-video')) return;
@@ -1191,13 +1207,14 @@
           const isVerticalCover = media.getAttribute('data-showcase-vertical-cover') === 'true';
           const endSec = parseInt(media.getAttribute('data-preview-end') || '0', 10);
 
-          if (entry.isIntersecting) {
+          if (entry.isIntersecting && !isQuickGridActive()) {
             if (!qs('.work-card-preview-iframe', media)) {
               const iframe = createCleanPreviewIframe(ytId, 0, endSec, isVerticalCover);
               media.appendChild(iframe);
 
               if (endSec > 0) {
                 media._loopTimer = setInterval(function () {
+                  if (isQuickGridActive()) return;
                   try {
                     if (iframe.contentWindow) {
                       iframe.contentWindow.postMessage(JSON.stringify({
@@ -1244,7 +1261,9 @@
       if (media.hasAttribute('data-showcase-yt') || media.hasAttribute('data-preview-video')) return;
 
       card.addEventListener('mouseenter', function () {
+        if (isQuickGridActive()) return;
         hoverTimeout = setTimeout(function () {
+          if (isQuickGridActive()) return;
           if (qs('.work-card-preview-iframe', media)) return;
           const iframe = createCleanPreviewIframe(ytId, startSec, 0, false);
           media.appendChild(iframe);
@@ -1258,8 +1277,42 @@
       });
     });
 
+    // Stop & clear all card preview videos/iframes when entering Quick Grid,
+    // and re-observe visible showcase cards when returning to Sky Flight.
+    syncQuickGridPreviews = function (isGrid) {
+      if (isGrid) {
+        qsa('.work-card-media').forEach(function (media) {
+          if (media._loopTimer) {
+            clearInterval(media._loopTimer);
+            media._loopTimer = null;
+          }
+          qsa('.work-card-preview-iframe', media).forEach(function (ifr) {
+            ifr.remove();
+          });
+          qsa('.work-card-preview-video', media).forEach(function (vid) {
+            try { vid.pause(); } catch (e) {}
+            vid.classList.remove('is-playing');
+          });
+        });
+      } else {
+        if (showcaseObserver) {
+          showcaseMedias.forEach(function (m) {
+            showcaseObserver.unobserve(m);
+            showcaseObserver.observe(m);
+          });
+        }
+        if (localVideoObserver) {
+          localVideoMedias.forEach(function (m) {
+            localVideoObserver.unobserve(m);
+            localVideoObserver.observe(m);
+          });
+        }
+      }
+    };
+
     // ── Auto-replay YouTube showcase & preview videos on loop and fade in on play ──
     window.addEventListener('message', function (e) {
+      if (isQuickGridActive()) return;
       try {
         const data = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
         if (!data) return;
@@ -1292,6 +1345,7 @@
     // Auto-replay HTML5 loop videos as a rock-solid fallback
     qsa('video[loop]').forEach(function (v) {
       v.addEventListener('ended', function () {
+        if (v.classList.contains('work-card-preview-video') && isQuickGridActive()) return;
         try {
           v.currentTime = 0;
           v.play().catch(function () {});
@@ -1446,6 +1500,13 @@
       link.addEventListener('click', function (e) {
         e.preventDefault();
         e.stopPropagation();
+        if (isQuickGridActive() && typeof openProjectDetailForCard === 'function') {
+          const card = link.closest('.work-card');
+          if (card) {
+            openProjectDetailForCard(card);
+            return;
+          }
+        }
         const ytId = link.getAttribute('data-yt-id');
         if (ytId) openModal(ytId);
       });
@@ -1614,6 +1675,13 @@
       link.addEventListener('click', function (e) {
         e.preventDefault();
         e.stopPropagation();
+        if (isQuickGridActive() && typeof openProjectDetailForCard === 'function') {
+          const card = link.closest('.work-card');
+          if (card) {
+            openProjectDetailForCard(card);
+            return;
+          }
+        }
         openModal(link);
       });
     });
@@ -1657,16 +1725,16 @@
 
     const triggers = qsa('button.work-card-info-btn');
 
-    function openPanel(btn) {
-      const title       = btn.getAttribute('data-detail-title') || '';
-      const category    = btn.getAttribute('data-detail-category') || '';
-      const description = btn.getAttribute('data-detail-desc') || '';
-      const extLink     = btn.getAttribute('data-detail-link') || '';
-      const extLabel    = btn.getAttribute('data-detail-link-label') || 'View External Link ↗';
-      const toolsStr    = btn.getAttribute('data-detail-tools') || '';
-      const videosStr   = btn.getAttribute('data-detail-videos') || '';
-      const labelsStr   = btn.getAttribute('data-detail-video-labels') || '';
-      const imagesStr   = btn.getAttribute('data-detail-images') || '';
+    function openPanelData(data) {
+      const title       = data.title || '';
+      const category    = data.category || '';
+      const description = data.description || '';
+      const extLink     = data.extLink || '';
+      const extLabel    = data.extLabel || 'View External Link ↗';
+      const toolsStr    = data.toolsStr || '';
+      const videosStr   = data.videosStr || '';
+      const labelsStr   = data.labelsStr || '';
+      const imagesStr   = data.imagesStr || '';
 
       if (titleEl) titleEl.textContent = title;
       if (catEl)   catEl.textContent = category;
@@ -1689,8 +1757,10 @@
         toolsEl.innerHTML = '';
         if (toolsStr) {
           toolsStr.split(',').forEach(function (tool) {
+            const trimmed = tool.trim();
+            if (!trimmed) return;
             const span = document.createElement('span');
-            span.textContent = tool.trim();
+            span.textContent = trimmed;
             toolsEl.appendChild(span);
           });
         }
@@ -1709,7 +1779,7 @@
 
             if (labels[idx]) {
               const label = document.createElement('p');
-              label.style.cssText = 'font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--color-accent); margin-bottom: 8px;';
+              label.style.cssText = 'font-family: var(--font-body); font-size: 14px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-accent); margin-bottom: 8px;';
               label.textContent = labels[idx];
               wrap.appendChild(label);
             }
@@ -1757,10 +1827,94 @@
         }
       }
 
+      const inner = qs('.project-detail-inner', panel);
+      if (inner) inner.scrollTop = 0;
+
       panel.classList.add('is-open');
       panel.setAttribute('aria-hidden', 'false');
       document.body.style.overflow = 'hidden';
     }
+
+    function openPanel(btn) {
+      openPanelData({
+        title:       btn.getAttribute('data-detail-title') || '',
+        category:    btn.getAttribute('data-detail-category') || '',
+        description: btn.getAttribute('data-detail-desc') || '',
+        extLink:     btn.getAttribute('data-detail-link') || '',
+        extLabel:    btn.getAttribute('data-detail-link-label') || 'View External Link ↗',
+        toolsStr:    btn.getAttribute('data-detail-tools') || '',
+        videosStr:   btn.getAttribute('data-detail-videos') || '',
+        labelsStr:   btn.getAttribute('data-detail-video-labels') || '',
+        imagesStr:   btn.getAttribute('data-detail-images') || ''
+      });
+    }
+
+    openProjectDetailForCard = function (card) {
+      if (!card) return;
+      const infoBtn = qs('button.work-card-info-btn', card);
+      const link = qs('.work-card-link', card);
+
+      if (infoBtn) {
+        let videosStr = infoBtn.getAttribute('data-detail-videos') || '';
+        let labelsStr = infoBtn.getAttribute('data-detail-video-labels') || '';
+        const cardYtId = link ? (link.getAttribute('data-yt-id') || '') : '';
+
+        if (cardYtId && !videosStr.includes(cardYtId)) {
+          const mainUrl = `https://www.youtube-nocookie.com/embed/${cardYtId}`;
+          videosStr = videosStr ? `${mainUrl},${videosStr}` : mainUrl;
+          labelsStr = labelsStr ? `Main Film,${labelsStr}` : 'Full Film';
+        }
+
+        openPanelData({
+          title:       infoBtn.getAttribute('data-detail-title') || '',
+          category:    infoBtn.getAttribute('data-detail-category') || '',
+          description: infoBtn.getAttribute('data-detail-desc') || '',
+          extLink:     infoBtn.getAttribute('data-detail-link') || '',
+          extLabel:    infoBtn.getAttribute('data-detail-link-label') || 'View External Link ↗',
+          toolsStr:    infoBtn.getAttribute('data-detail-tools') || '',
+          videosStr:   videosStr,
+          labelsStr:   labelsStr,
+          imagesStr:   infoBtn.getAttribute('data-detail-images') || ''
+        });
+        return;
+      }
+
+      const fallbackTitle = qs('.work-card-title', card)?.textContent?.trim() || '';
+      const fallbackCat   = qs('.work-card-category', card)?.textContent?.trim() || '';
+      const fallbackYear  = qs('.work-card-year', card)?.textContent?.trim() || '';
+      const fallbackDesc  = qs('.work-card-desc', card)?.textContent?.trim() || '';
+
+      const title    = (link && link.getAttribute('data-detail-title')) || fallbackTitle;
+      const category = (link && link.getAttribute('data-detail-category')) || (fallbackCat + (fallbackYear ? ' — ' + fallbackYear : ''));
+      const desc     = (link && link.getAttribute('data-detail-desc')) || fallbackDesc;
+      const toolsStr = (link && link.getAttribute('data-detail-tools')) || '';
+      const ytId     = (link && link.getAttribute('data-yt-id')) || '';
+
+      const videosStr = ytId ? `https://www.youtube-nocookie.com/embed/${ytId}` : '';
+      const labelsStr = ytId ? title : '';
+
+      const slideImgs = qsa('.work-card-slide-img', card);
+      let imagesStr = '';
+      if (slideImgs.length) {
+        imagesStr = slideImgs.map(function (img) {
+          return img.getAttribute('src');
+        }).filter(Boolean).join(',');
+      } else if (link && link.getAttribute('data-image-src')) {
+        imagesStr = link.getAttribute('data-image-src');
+      }
+
+      openPanelData({
+        title:       title,
+        category:    category,
+        description: desc,
+        extLink:     '',
+        extLabel:    '',
+        toolsStr:    toolsStr,
+        videosStr:   videosStr,
+        labelsStr:   labelsStr,
+        imagesStr:   imagesStr
+      });
+    };
 
     function closePanel() {
       panel.classList.remove('is-open');
@@ -1799,7 +1953,6 @@
     const skillFocusEl  = qs('#categorySkillFocus');
     const skillToolsEl  = qs('#categorySkillTools');
     const viewModeBtns  = qsa('.view-mode-btn');
-    const inlineGridBtn = qs('#inlineGridTrigger');
 
     if (!filterBtns.length || !workCards.length || !grid) return;
 
@@ -1835,25 +1988,7 @@
       }
     };
 
-    // 1. Inject HR Tool/Skill summary strip into every project card for Quick Grid scanning
-    workCards.forEach(function (card) {
-      const contentEl = qs('.work-card-content', card);
-      if (!contentEl || qs('.work-card-hr-tools', contentEl)) return;
-
-      const infoBtn = qs('.work-card-info-btn', card);
-      const linkEl  = qs('.work-card-link', card);
-      const rawTools = (infoBtn && infoBtn.getAttribute('data-detail-tools')) ||
-                       (linkEl && linkEl.getAttribute('data-detail-tools')) ||
-                       'After Effects, Premiere Pro';
-
-      const hrToolsDiv = document.createElement('div');
-      hrToolsDiv.className = 'work-card-hr-tools';
-      const topTools = rawTools.split(',').map(s => s.trim()).filter(Boolean).slice(0, 3).join(', ');
-      hrToolsDiv.textContent = 'Tools: ' + topTools;
-      contentEl.appendChild(hrToolsDiv);
-    });
-
-    // 2. Populate live project counts on each Category Filter pill
+    // 1. Populate live project counts on each Category Filter pill
     filterBtns.forEach(function (btn) {
       const filter = btn.getAttribute('data-filter') || 'all';
       let count = 0;
@@ -1884,7 +2019,7 @@
       }
     }
 
-    // Center lone horizontal or vertical cards when they are the only item (or pair/triple) in a row
+    // Center lone horizontal/vertical cards in Sky Flight AND center partial last rows in Quick Grid
     function updateGridRowCentering() {
       workCards.forEach(function (card) {
         card.classList.remove(
@@ -1892,7 +2027,11 @@
           'is-row-single-vertical',
           'is-row-pair-vertical-first',
           'is-row-pair-vertical-second',
-          'is-row-triple-vertical'
+          'is-row-triple-vertical',
+          'is-grid-last-3-first',
+          'is-grid-last-2-first',
+          'is-grid-last-1',
+          'is-grid-last-odd-tablet'
         );
       });
 
@@ -1925,8 +2064,9 @@
         return c.classList.contains('work-card--vertical');
       });
 
+      const isGridMode = worksSec && worksSec.classList.contains('is-grid-view');
       gridBreaks.forEach(function (gb) {
-        gb.style.display = visibleVerticals.length > 0 ? 'block' : 'none';
+        gb.style.display = (!isGridMode && visibleVerticals.length > 0) ? 'block' : 'none';
       });
 
       const rem = visibleVerticals.length % 4;
@@ -1939,6 +2079,21 @@
         visibleVerticals[visibleVerticals.length - 3].classList.add('is-row-triple-vertical');
         visibleVerticals[visibleVerticals.length - 2].classList.add('is-row-triple-vertical');
         visibleVerticals[visibleVerticals.length - 1].classList.add('is-row-triple-vertical');
+      }
+
+      // 3. Quick Grid 4-column centered partial last row (e.g. 15 cards -> 4 + 4 + 4 + centered 3)
+      const totalVisible = visibleCards.length;
+      const gridRem4 = totalVisible % 4;
+      if (gridRem4 === 3) {
+        visibleCards[totalVisible - 3].classList.add('is-grid-last-3-first');
+      } else if (gridRem4 === 2) {
+        visibleCards[totalVisible - 2].classList.add('is-grid-last-2-first');
+      } else if (gridRem4 === 1) {
+        visibleCards[totalVisible - 1].classList.add('is-grid-last-1');
+      }
+
+      if (totalVisible % 2 === 1 && totalVisible > 0) {
+        visibleCards[totalVisible - 1].classList.add('is-grid-last-odd-tablet');
       }
     }
 
@@ -1998,12 +2153,11 @@
         btn.setAttribute('aria-pressed', active ? 'true' : 'false');
       });
 
-      if (inlineGridBtn) {
-        inlineGridBtn.textContent = isGrid
-          ? 'Switch to 3D Sky Flight ↗'
-          : 'Switch to HR Quick Grid ↗';
-      }
+      updateGridRowCentering();
 
+      if (typeof syncQuickGridPreviews === 'function') {
+        syncQuickGridPreviews(isGrid);
+      }
       if (typeof refreshFlightCards === 'function') {
         refreshFlightCards();
       }
@@ -2018,13 +2172,6 @@
         setViewMode(mode);
       });
     });
-
-    if (inlineGridBtn) {
-      inlineGridBtn.addEventListener('click', function () {
-        const currentlyGrid = worksSec && worksSec.classList.contains('is-grid-view');
-        setViewMode(currentlyGrid ? 'flight' : 'grid');
-      });
-    }
   }
 
   // ─── 16. SMOOTH SCROLL ANCHORS ────────────────────────────
