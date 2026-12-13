@@ -1442,17 +1442,14 @@ body.is-scrubbing * {
     font-size: clamp(18px, 1.8vw, 22px);
 }
 
-/* Card Images with Smooth Hover Zoom-In & Centered Full-Bleed Fit */
+/* Card Images — Centered Full-Bleed Fit (No Cover Zoom) */
 .work-card-img {
     display: block;
     width: 100%;
     height: 100%;
     object-fit: cover;
     object-position: center center;
-    transform: scale(1.01);
-    transform-origin: center center;
-    will-change: transform;
-    transition: transform 0.75s var(--ease-out-expo), filter 0.5s var(--ease-out-expo);
+    transition: filter 0.5s var(--ease-out-expo);
 }
 
 .work-card--vertical .work-card-img {
@@ -1460,16 +1457,7 @@ body.is-scrubbing * {
     object-position: center center;
 }
 
-.work-card:hover .work-card-img {
-    transform: scale(1.06);
-}
-
-.work-card--vertical:hover .work-card-img {
-    transform: scale(1.05);
-}
-
 .work-card--photo:hover .work-card-img {
-    transform: scale(1.07);
     filter: brightness(1.05) contrast(1.02);
 }
 
@@ -1477,15 +1465,9 @@ body.is-scrubbing * {
 .work-card--frutiger-cover .work-card-img {
     object-fit: cover;
     object-position: center center;
-    transform: scale(1.02);
-    transform-origin: center center;
 }
 
-.work-card--frutiger-cover:hover .work-card-img {
-    transform: scale(1.07);
-}
-
-/* Optimized Native MP4 Preview Videos (Zero YouTube UI, Instant Play) */
+/* Optimized Native MP4 Preview Videos (Zero YouTube UI, Viewport-Only Looped Play) */
 .work-card-preview-video {
     position: absolute;
     inset: 0;
@@ -1496,72 +1478,11 @@ body.is-scrubbing * {
     z-index: 2;
     pointer-events: none;
     opacity: 0;
-    transform: scale(1.01);
-    transition: opacity 0.4s ease, transform 0.75s var(--ease-out-expo);
+    transition: opacity 0.4s ease;
 }
 
 .work-card-preview-video.is-playing {
     opacity: 1;
-}
-
-.work-card:hover .work-card-preview-video {
-    transform: scale(1.05);
-}
-
-/* Dynamic Live Hover & Showcase Preview Iframes (strictly centered & zoomed to eliminate black bars) */
-.work-card-preview-iframe {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 100%;
-    aspect-ratio: 16 / 9;
-    height: auto;
-    min-width: 100%;
-    min-height: 100%;
-    transform: translate(-50%, -50%) scale(1.48);
-    transform-origin: center center;
-    border: none;
-    z-index: 2;
-    pointer-events: none;
-    opacity: 0;
-    transition: transform 0.75s var(--ease-out-expo), opacity 0.45s ease;
-}
-
-.work-card-preview-iframe.is-playing {
-    opacity: 1;
-}
-
-.work-card:hover .work-card-preview-iframe {
-    transform: translate(-50%, -50%) scale(1.54);
-}
-
-.work-card--vertical .work-card-preview-iframe {
-    width: auto;
-    height: 100%;
-    aspect-ratio: 16 / 9;
-    min-width: 100%;
-    min-height: 100%;
-    transform: translate(-50%, -50%) scale(1.68);
-}
-
-.work-card--vertical:hover .work-card-preview-iframe {
-    transform: translate(-50%, -50%) scale(1.74);
-}
-
-.work-card-preview-iframe--vertical-cover {
-    top: 50%;
-    left: 50%;
-    width: 100%;
-    aspect-ratio: 16 / 9;
-    height: auto;
-    min-width: 100%;
-    min-height: 100%;
-    transform: translate(-50%, -50%) scale(1.56);
-    transform-origin: center center;
-}
-
-.work-card:hover .work-card-preview-iframe--vertical-cover {
-    transform: translate(-50%, -50%) scale(1.62);
 }
 
 /* GPU-Accelerated Sliding Image Gallery */
@@ -1586,9 +1507,8 @@ body.is-scrubbing * {
     display: block;
     object-fit: cover;
     object-position: center center;
-    transform: scale(1.01) translateZ(0);
-    transform-origin: center center;
-    transition: transform 0.8s var(--ease-out-expo), filter 0.5s var(--ease-out-expo);
+    transform: translateZ(0);
+    transition: filter 0.5s var(--ease-out-expo);
 }
 
 .work-card--vertical .work-card-slide-img {
@@ -1597,12 +1517,7 @@ body.is-scrubbing * {
 }
 
 .work-card--slider:hover .work-card-slide-img {
-    transform: scale(1.06) translateZ(0);
     filter: brightness(1.04) contrast(1.02);
-}
-
-.work-card--slider.work-card--vertical:hover .work-card-slide-img {
-    transform: scale(1.04) translateZ(0);
 }
 
 .work-card-slider-dots {
@@ -1857,7 +1772,6 @@ body.is-scrubbing * {
     display: none !important;
 }
 
-.works.is-grid-view .work-card-preview-iframe,
 .works.is-grid-view .work-card-preview-video {
     display: none !important;
 }

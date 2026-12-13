@@ -991,7 +991,7 @@
         if (card.dataset.isHovered === 'true') {
           blur = 0;
           opacity = 1;
-          scale = Math.max(scale, 1.01);
+          scale = Math.max(scale, 1);
         }
 
         card.style.transform = `translate3d(0, ${translateY.toFixed(1)}px, ${translateZ.toFixed(1)}px) scale(${scale.toFixed(3)})`;
@@ -1080,272 +1080,120 @@
     refreshFlightCards();
   }
 
-  // ─── 10. VIEWPORT-ONLY SHOWCASE AUTOPLAY & HOVER PREVIEWS ──
+  // ─── 10. VIEWPORT-ONLY LOOPED LOCAL COVER PREVIEWS ────────
   function initVideoHover() {
     qsa('.work-card-img').forEach(attachImageFallback);
 
-    // ── A. Native Optimized MP4 Previews (Zero YouTube UI, Instant Playback) ──
     const localVideoMedias = qsa('.work-card-media[data-preview-video]');
+
+    function isAnyModalOpen() {
+      return ['#videoModal', '#imageModal', '#projectDetail'].some(function (sel) {
+        const el = qs(sel);
+        return Boolean(el && el.classList.contains('is-open'));
+      });
+    }
+
+    function canPlayPreview(media) {
+      if (!media || media.dataset.inView !== 'true') return false;
+      if (document.hidden || isQuickGridActive() || isAnyModalOpen()) return false;
+      const card = media.closest('.work-card');
+      if (card && card.classList.contains('is-hidden')) return false;
+      return true;
+    }
+
     localVideoMedias.forEach(function (media) {
+      media.dataset.inView = 'false';
       const src = media.getAttribute('data-preview-video');
       if (!src || qs('.work-card-preview-video', media)) return;
 
       const vid = document.createElement('video');
       vid.className = 'work-card-preview-video';
-      vid.src = src;
+      vid.dataset.src = encodeURI(src);
       vid.muted = true;
       vid.defaultMuted = true;
       vid.loop = true;
       vid.playsInline = true;
-      vid.preload = 'metadata';
+      vid.preload = 'none';
       vid.setAttribute('muted', '');
       vid.setAttribute('loop', '');
       vid.setAttribute('playsinline', '');
       vid.setAttribute('webkit-playsinline', '');
       vid.setAttribute('disablepictureinpicture', '');
 
-      const markPlaying = function () {
+      vid.addEventListener('playing', function () {
         vid.classList.add('is-playing');
-      };
-      vid.addEventListener('playing', markPlaying);
-      vid.addEventListener('loadeddata', markPlaying);
+      });
 
       media.appendChild(vid);
-
-      const card = media.closest('.work-card');
-      if (card) {
-        card.addEventListener('mouseenter', function () {
-          if (isQuickGridActive()) return;
-          if (vid.paused) {
-            vid.play().catch(function () {});
-          }
-        });
-      }
     });
 
-    let localVideoObserver = null;
-    if ('IntersectionObserver' in window && localVideoMedias.length) {
-      localVideoObserver = new IntersectionObserver(function (entries) {
-        entries.forEach(function (entry) {
-          const media = entry.target;
-          const vid = qs('.work-card-preview-video', media);
-          if (!vid) return;
+    function syncPreviewVideo(media) {
+      const vid = qs('.work-card-preview-video', media);
+      if (!vid) return;
 
-          if (entry.isIntersecting && !isQuickGridActive()) {
-            const p = vid.play();
-            if (p && typeof p.then === 'function') {
-              p.then(function () {
-                vid.classList.add('is-playing');
-              }).catch(function () {});
-            }
-          } else {
-            try { vid.pause(); } catch (e) {}
-            if (isQuickGridActive()) {
-              vid.classList.remove('is-playing');
-            }
+      if (canPlayPreview(media)) {
+        if (!vid.getAttribute('src') && vid.dataset.src) {
+          vid.src = vid.dataset.src;
+        }
+        if (vid.paused) {
+          const p = vid.play();
+          if (p && typeof p.then === 'function') {
+            p.then(function () {
+              vid.classList.add('is-playing');
+            }).catch(function () {});
           }
+        } else {
+          vid.classList.add('is-playing');
+        }
+      } else {
+        try { vid.pause(); } catch (e) {}
+        if (isQuickGridActive()) {
+          vid.classList.remove('is-playing');
+        }
+      }
+    }
+
+    function syncAllPreviewVideos() {
+      localVideoMedias.forEach(syncPreviewVideo);
+    }
+
+    if ('IntersectionObserver' in window && localVideoMedias.length) {
+      const localVideoObserver = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          entry.target.dataset.inView = entry.isIntersecting ? 'true' : 'false';
+          syncPreviewVideo(entry.target);
         });
-      }, { threshold: 0.18, rootMargin: '120px 0px' });
+      }, { threshold: 0.25, rootMargin: '0px' });
 
       localVideoMedias.forEach(function (m) {
         localVideoObserver.observe(m);
       });
+    } else if (localVideoMedias.length) {
+      localVideoMedias.forEach(function (m) {
+        m.dataset.inView = 'true';
+      });
+      syncAllPreviewVideos();
     }
 
-    // ── B. YouTube Preview Fallback for Remaining Cards without Local MP4 ──
-    function createCleanPreviewIframe(ytId, startSec, endSec, isVerticalCover) {
-      const iframe = document.createElement('iframe');
-      iframe.className = 'work-card-preview-iframe' + (isVerticalCover ? ' work-card-preview-iframe--vertical-cover' : '');
-      const startParam = startSec > 0 ? `&start=${startSec}` : '';
-      const endParam = endSec > 0 ? `&end=${endSec}` : '';
-      iframe.src = `https://www.youtube-nocookie.com/embed/${ytId}?enablejsapi=1&autoplay=1&mute=1&controls=0&playsinline=1&rel=0&modestbranding=1&disablekb=1&fs=0&cc_load_policy=0&iv_load_policy=3&loop=1&playlist=${ytId}&vq=hd2160${startParam}${endParam}`;
-      iframe.setAttribute('allow', 'autoplay; encrypted-media');
-      iframe.setAttribute('frameborder', '0');
-      iframe.setAttribute('tabindex', '-1');
-      iframe.setAttribute('aria-hidden', 'true');
-      requestHighestYouTubeQuality(iframe, true);
-
-      iframe.addEventListener('load', function () {
-        if (isQuickGridActive()) {
-          if (iframe.parentNode) iframe.remove();
-          return;
-        }
-        try {
-          if (iframe.contentWindow) {
-            iframe.contentWindow.postMessage(JSON.stringify({ event: 'listening' }), '*');
-            iframe.contentWindow.postMessage(JSON.stringify({
-              event: 'command',
-              func: 'addEventListener',
-              args: ['onStateChange']
-            }), '*');
-            iframe.contentWindow.postMessage(JSON.stringify({
-              event: 'command',
-              func: 'playVideo',
-              args: ''
-            }), '*');
-          }
-        } catch (err) {}
-        setTimeout(function () {
-          if (iframe.parentNode && !isQuickGridActive()) {
-            iframe.classList.add('is-playing');
-          }
-        }, 500);
-      });
-
-      return iframe;
-    }
-
-    const showcaseMedias = qsa('[data-showcase-yt]');
-    let showcaseObserver = null;
-
-    if ('IntersectionObserver' in window && showcaseMedias.length) {
-      showcaseObserver = new IntersectionObserver(function (entries) {
-        entries.forEach(function (entry) {
-          const media = entry.target;
-          if (media.hasAttribute('data-preview-video')) return;
-          const ytId = media.getAttribute('data-showcase-yt');
-          const isVerticalCover = media.getAttribute('data-showcase-vertical-cover') === 'true';
-          const endSec = parseInt(media.getAttribute('data-preview-end') || '0', 10);
-
-          if (entry.isIntersecting && !isQuickGridActive()) {
-            if (!qs('.work-card-preview-iframe', media)) {
-              const iframe = createCleanPreviewIframe(ytId, 0, endSec, isVerticalCover);
-              media.appendChild(iframe);
-
-              if (endSec > 0) {
-                media._loopTimer = setInterval(function () {
-                  if (isQuickGridActive()) return;
-                  try {
-                    if (iframe.contentWindow) {
-                      iframe.contentWindow.postMessage(JSON.stringify({
-                        event: 'command',
-                        func: 'seekTo',
-                        args: [0, true]
-                      }), '*');
-                      iframe.contentWindow.postMessage(JSON.stringify({
-                        event: 'command',
-                        func: 'playVideo',
-                        args: ''
-                      }), '*');
-                    }
-                  } catch (e) {}
-                }, endSec * 1000);
-              }
-            }
-          } else {
-            if (media._loopTimer) {
-              clearInterval(media._loopTimer);
-              media._loopTimer = null;
-            }
-            const existing = qs('.work-card-preview-iframe', media);
-            if (existing) existing.remove();
-          }
-        });
-      }, { threshold: 0.15, rootMargin: '120px 0px' });
-
-      showcaseMedias.forEach(function (m) {
-        showcaseObserver.observe(m);
-      });
-    }
-
-    const videoLinks = qsa('.work-card-link[data-yt-id]');
-
-    videoLinks.forEach(function (link) {
-      const card = link.closest('.work-card');
-      const media = qs('.work-card-media', link);
-      const ytId = link.getAttribute('data-yt-id');
-      const startSec = parseInt(link.getAttribute('data-preview-start') || '0', 10);
-      let hoverTimeout = null;
-
-      if (!card || !media || !ytId) return;
-      if (media.hasAttribute('data-showcase-yt') || media.hasAttribute('data-preview-video')) return;
-
-      card.addEventListener('mouseenter', function () {
-        if (isQuickGridActive()) return;
-        hoverTimeout = setTimeout(function () {
-          if (isQuickGridActive()) return;
-          if (qs('.work-card-preview-iframe', media)) return;
-          const iframe = createCleanPreviewIframe(ytId, startSec, 0, false);
-          media.appendChild(iframe);
-        }, 240);
-      });
-
-      card.addEventListener('mouseleave', function () {
-        clearTimeout(hoverTimeout);
-        const iframe = qs('.work-card-preview-iframe', media);
-        if (iframe) iframe.remove();
-      });
-    });
-
-    // Stop & clear all card preview videos/iframes when entering Quick Grid,
-    // and re-observe visible showcase cards when returning to Sky Flight.
-    syncQuickGridPreviews = function (isGrid) {
-      if (isGrid) {
-        qsa('.work-card-media').forEach(function (media) {
-          if (media._loopTimer) {
-            clearInterval(media._loopTimer);
-            media._loopTimer = null;
-          }
-          qsa('.work-card-preview-iframe', media).forEach(function (ifr) {
-            ifr.remove();
-          });
-          qsa('.work-card-preview-video', media).forEach(function (vid) {
-            try { vid.pause(); } catch (e) {}
-            vid.classList.remove('is-playing');
-          });
-        });
-      } else {
-        if (showcaseObserver) {
-          showcaseMedias.forEach(function (m) {
-            showcaseObserver.unobserve(m);
-            showcaseObserver.observe(m);
-          });
-        }
-        if (localVideoObserver) {
-          localVideoMedias.forEach(function (m) {
-            localVideoObserver.unobserve(m);
-            localVideoObserver.observe(m);
-          });
-        }
-      }
+    syncQuickGridPreviews = function () {
+      syncAllPreviewVideos();
     };
 
-    // ── Auto-replay YouTube showcase & preview videos on loop and fade in on play ──
-    window.addEventListener('message', function (e) {
-      if (isQuickGridActive()) return;
-      try {
-        const data = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
-        if (!data) return;
-        const state = (data.event === 'onStateChange') ? data.info : (data.info && data.info.playerState);
-        if (state === 1 || state === '1') {
-          qsa('.work-card-preview-iframe').forEach(function (iframe) {
-            if (iframe.contentWindow === e.source) {
-              iframe.classList.add('is-playing');
-            }
-          });
-        } else if (state === 0 || state === '0') {
-          if (e.source) {
-            try {
-              e.source.postMessage(JSON.stringify({ event: 'command', func: 'seekTo', args: [0, true] }), '*');
-              e.source.postMessage(JSON.stringify({ event: 'command', func: 'playVideo', args: '' }), '*');
-            } catch (err) {}
-          }
-          qsa('.work-card-preview-iframe').forEach(function (iframe) {
-            if (iframe.contentWindow) {
-              try {
-                iframe.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'seekTo', args: [0, true] }), '*');
-                iframe.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'playVideo', args: '' }), '*');
-              } catch (err) {}
-            }
-          });
-        }
-      } catch (err) {}
-    });
+    document.addEventListener('visibilitychange', syncAllPreviewVideos);
+
+    const unlockPreviewAutoplay = function () {
+      syncAllPreviewVideos();
+    };
+    window.addEventListener('touchstart', unlockPreviewAutoplay, { passive: true, once: true });
+    window.addEventListener('pointerdown', unlockPreviewAutoplay, { passive: true, once: true });
 
     // Auto-replay HTML5 loop videos as a rock-solid fallback
     qsa('video[loop]').forEach(function (v) {
       v.addEventListener('ended', function () {
-        if (v.classList.contains('work-card-preview-video') && isQuickGridActive()) return;
+        if (v.classList.contains('work-card-preview-video')) {
+          const media = v.closest('.work-card-media');
+          if (!canPlayPreview(media)) return;
+        }
         try {
           v.currentTime = 0;
           v.play().catch(function () {});
@@ -1482,6 +1330,7 @@
       modal.classList.add('is-open');
       modal.setAttribute('aria-hidden', 'false');
       document.body.style.overflow = 'hidden';
+      if (typeof syncQuickGridPreviews === 'function') syncQuickGridPreviews(isQuickGridActive());
     }
 
     function closeModal() {
@@ -1494,6 +1343,7 @@
         fallbackBtn.classList.add('is-hidden');
       }
       document.body.style.overflow = '';
+      if (typeof syncQuickGridPreviews === 'function') syncQuickGridPreviews(isQuickGridActive());
     }
 
     triggers.forEach(function (link) {
@@ -1631,6 +1481,7 @@
       modal.classList.add('is-open');
       modal.setAttribute('aria-hidden', 'false');
       document.body.style.overflow = 'hidden';
+      if (typeof syncQuickGridPreviews === 'function') syncQuickGridPreviews(isQuickGridActive());
     }
 
     function closeModal() {
@@ -1640,6 +1491,7 @@
       if (modalImg) modalImg.src = '';
       gallerySources = [];
       document.body.style.overflow = '';
+      if (typeof syncQuickGridPreviews === 'function') syncQuickGridPreviews(isQuickGridActive());
     }
 
     if (prevBtn) {
@@ -1833,6 +1685,7 @@
       panel.classList.add('is-open');
       panel.setAttribute('aria-hidden', 'false');
       document.body.style.overflow = 'hidden';
+      if (typeof syncQuickGridPreviews === 'function') syncQuickGridPreviews(isQuickGridActive());
     }
 
     function openPanel(btn) {
@@ -1923,6 +1776,7 @@
         qsa('iframe', mediaContainer).forEach(function (ifr) { ifr.src = ''; });
       }
       document.body.style.overflow = '';
+      if (typeof syncQuickGridPreviews === 'function') syncQuickGridPreviews(isQuickGridActive());
     }
 
     triggers.forEach(function (btn) {
@@ -2132,6 +1986,9 @@
 
         updateGridRowCentering();
 
+        if (typeof syncQuickGridPreviews === 'function') {
+          syncQuickGridPreviews(isQuickGridActive());
+        }
         if (typeof refreshFlightCards === 'function') {
           refreshFlightCards();
         }
