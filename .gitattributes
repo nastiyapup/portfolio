@@ -1,3 +1,14 @@
 # Auto detect text files and perform LF normalization
 * text=auto
 
+# Explicitly treat media and documents as binary
+*.pdf binary
+*.webm binary
+*.mp4 binary
+*.mov binary
+*.jpg binary
+*.JPG binary
+*.jpeg binary
+*.png binary
+*.PNG binary
+

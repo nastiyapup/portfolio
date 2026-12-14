@@ -107,95 +107,45 @@
     scrollSubscribers.push(fn);
   }
 
-  // ─── 1. CRASH-PROOF PRELOADER ─────────────────────────────
+  // ─── 1. CRASH-PROOF PRELOADER FALLBACK ────────────────────
   function initPreloader() {
     const preloader  = qs('#preloader') || qs('.preloader');
     const counter    = qs('#preloaderCounter') || qs('.preloader-counter');
     const progressEl = qs('#preloaderProgress') || qs('.preloader-progress');
 
-    if (window.__preloaderTimer) {
-      clearInterval(window.__preloaderTimer);
-      window.__preloaderTimer = null;
-    }
+    initHeroEntrance();
 
-    if (!preloader || preloader.classList.contains('is-done')) {
-      initHeroEntrance();
+    if (!preloader || window.__preloaderDone || preloader.classList.contains('is-done')) {
       return;
     }
 
-    let finished = false;
-    let current = parseInt(counter ? counter.textContent : '0', 10) || 0;
-
     function completePreloader() {
-      if (finished) return;
-      finished = true;
-
+      if (window.__preloaderDone) return;
+      window.__preloaderDone = true;
+      if (window.__preloaderTimer) {
+        clearInterval(window.__preloaderTimer);
+        window.__preloaderTimer = null;
+      }
       if (counter) counter.textContent = '100';
       if (progressEl) progressEl.style.width = '100%';
 
-      preloader.classList.add('is-done');
       document.body.classList.add('is-loaded');
-
+      preloader.classList.add('is-done');
       setTimeout(function () {
         preloader.style.display = 'none';
-        initHeroEntrance();
-      }, 550);
+      }, 240);
     }
 
-    // Use setInterval so it ticks reliably even if tab is backgrounded or rAF is throttled
-    const timer = setInterval(function () {
-      current += 5;
-      if (current >= 100) {
-        current = 100;
-        clearInterval(timer);
-        completePreloader();
-      } else {
-        if (counter) counter.textContent = String(current);
-        if (progressEl) progressEl.style.width = current + '%';
-      }
-    }, 45);
-
-    // Hard fail-safe: guarantee preloader closes within 2.2s under all conditions
-    setTimeout(function () {
-      clearInterval(timer);
-      completePreloader();
-    }, 2200);
+    // Only provide a fast 600ms safety fallback if the inline preloader hasn't finished yet
+    setTimeout(completePreloader, 600);
   }
 
-  // ─── 2. HERO ENTRANCE ─────────────────────────────────────
+  // ─── 2. HERO ENTRANCE (READY IMMEDIATELY AT PRELOAD) ───────
   function initHeroEntrance() {
     document.body.classList.add('is-loaded');
-
-    if (!hasGSAP()) return;
-
-    const tl = gsap.timeline({ defaults: { ease: 'power4.out' } });
-
-    tl.to('.hero-line-inner', {
-      y: '0%',
-      duration: 1.1,
-      stagger: 0.1,
-      onComplete: function () {
-        // Release overflow after entrance animation to prevent clipping of text shadows / outlines
-        qsa('.hero-line').forEach(function (el) {
-          el.style.overflow = 'visible';
-        });
-      }
-    })
-    .to('.hero-role', {
-      opacity: 1,
-      y: 0,
-      duration: 0.8
-    }, '-=0.5')
-    .to('.hero-tagline', {
-      opacity: 1,
-      y: 0,
-      duration: 0.8
-    }, '-=0.5')
-    .to('.hero-scroll', {
-      opacity: 1,
-      y: 0,
-      duration: 0.8
-    }, '-=0.4');
+    qsa('.hero-line').forEach(function (el) {
+      el.style.overflow = 'visible';
+    });
   }
 
   // Shared hook so day/night scroll progress can wake the Dusk/Midnight starfield
@@ -650,7 +600,7 @@
       ];
       heroCloudData.forEach(function (d) {
         const el = document.createElement('div');
-        el.style.cssText = 'position:absolute;border-radius:50%;pointer-events:none;background:radial-gradient(ellipse at center, rgba(255,252,248,0.34) 0%, rgba(255,235,225,0.16) 48%, transparent 76%);filter:blur(20px);will-change:transform,opacity;';
+        el.style.cssText = 'position:absolute;border-radius:50%;pointer-events:none;background:radial-gradient(ellipse 50% 50% at 50% 50%, rgba(255,252,248,0.28) 0%, rgba(255,235,225,0.13) 36%, rgba(255,235,225,0.03) 56%, transparent 72%);will-change:transform,opacity;';
         el.style.width = d.w;
         el.style.height = d.h;
         if (d.left) el.style.left = d.left;
@@ -674,15 +624,21 @@
           hero.classList.remove('is-cinematic');
         }
 
-        const scale = 1 + heroProgress * 0.24;
-        const zTranslate = heroProgress * 160;
-        const yTranslate = -heroProgress * 36;
-        const opacity = clamp(1 - Math.pow(heroProgress, 1.35) * 1.15, 0, 1);
-        const blurPx = (heroProgress * 9).toFixed(2);
+        if (heroProgress <= 0.005) {
+          flightStage.style.transform = '';
+          flightStage.style.opacity = '';
+          flightStage.style.filter = '';
+        } else {
+          const scale = 1 + heroProgress * 0.24;
+          const zTranslate = heroProgress * 160;
+          const yTranslate = -heroProgress * 36;
+          const opacity = clamp(1 - Math.pow(heroProgress, 1.35) * 1.15, 0, 1);
+          const blurPx = (heroProgress * 9).toFixed(2);
 
-        flightStage.style.transform = `translate3d(0, ${yTranslate.toFixed(1)}px, ${zTranslate.toFixed(1)}px) scale(${scale.toFixed(3)})`;
-        flightStage.style.opacity = opacity.toFixed(3);
-        flightStage.style.filter = heroProgress > 0.02 ? `blur(${blurPx}px)` : 'none';
+          flightStage.style.transform = `translate3d(0, ${yTranslate.toFixed(1)}px, ${zTranslate.toFixed(1)}px) scale(${scale.toFixed(3)})`;
+          flightStage.style.opacity = opacity.toFixed(3);
+          flightStage.style.filter = heroProgress > 0.02 ? `blur(${blurPx}px)` : '';
+        }
 
         heroWispEls.forEach(function (item) {
           const shiftX = item.dirX * heroProgress * 140;
